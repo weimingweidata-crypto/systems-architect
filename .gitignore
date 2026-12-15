@@ -1,0 +1,16 @@
+# OS & IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Local personal study progress (uncomment if you want to sync progress across machines)
+.study_progress.json
