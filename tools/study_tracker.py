@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import os
 import random
 import re
 import sys
@@ -34,7 +33,7 @@ WEEK_PHASES = [
     (9, 12, "第三阶段：架构进阶（架构风格/质量属性/ATAM/云原生/演化）"),
     (13, 17, "第四阶段：案例与论文高阶（案例模板/母项目/6篇论文实战）"),
     (18, 20, "第五阶段：真题复盘与全真机考模拟"),
-    (21, 22, "第六阶段：考前冲刺、口诀速记与官方模拟系统实操"),
+    (21, 23, "第六阶段：考前冲刺、口诀速记、官方模拟实操与决胜考场"),
 ]
 
 QUIZ_BANK: list[dict[str, Any]] = [
@@ -158,8 +157,8 @@ QUIZ_BANK: list[dict[str, Any]] = [
         "topic": "遗留系统演化",
         "q": "根据遗留系统演化四象限模型，针对“高业务价值、低技术水平”的核心老旧系统应采取的策略是？",
         "options": ["A. 淘汰策略", "B. 继承策略", "C. 集成策略", "D. 改造策略"],
-        "ans": "D",
-        "exp": "高业务+高技术=继承；高业务+低技术=改造（重构/绞杀者模式）；低业务+高技术=集成；低业务+低技术=淘汰。",
+        "ans": "B",
+        "exp": "官方教材标准四象限：高业务+高技术=改造；高业务+低技术=继承（完全兼容遗留系统功能与数据模型，新老并行平滑过渡）；低业务+高技术=集成；低业务+低技术=淘汰。",
     },
     {
         "topic": "大数据与云原生",
@@ -236,7 +235,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     start_date = dt.date.fromisoformat(data.get("start_date", DEFAULT_START_DATE.isoformat()))
 
     days_left = (exam_date - today).days
-    week_num = max(1, ((today - start_date).days // 7) + 1)
+    week_num = ((today - start_date).days // 7) + 1
     done_weeks, total_weeks = parse_schedule_checkboxes()
     total_minutes = sum(int(item.get("minutes", 0)) for item in data.get("logs", []))
     total_hours = total_minutes / 60.0
@@ -248,7 +247,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"  当前日期       : {today.isoformat()}")
     print(f"  目标考期       : {exam_date.isoformat()}（预计 2027年上半年）")
     print(f"  距离考试倒计时 : {days_left} 天（约 {max(0.0, days_left / 7.0):.1f} 周）")
-    print(f"  当前备考周次   : 第 W{week_num} 周 — {get_phase_desc(week_num)}")
+    week_label = f"第 W{week_num} 周" if week_num >= 1 else "开课预热期"
+    print(f"  当前备考周次   : {week_label} — {get_phase_desc(week_num)}")
     print("-" * 64)
     print(f"  周计划勾选进度 : {done_weeks} / {total_weeks} 周已完成")
     print(f"  累计有效学时   : {total_hours:.1f} / {TARGET_HOURS:.0f} 小时 ({hour_pct:.1f}%)")
@@ -325,12 +325,21 @@ def cmd_quiz(args: argparse.Namespace) -> int:
 
 
 def count_zh_and_words(text: str) -> int:
-    # Remove markdown formatting syntax & code fences for realistic exam char count
+    # Remove markdown formatting syntax & code fences for word-count estimate (excluding punctuation)
     cleaned = re.sub(r"```[\s\S]*?```", "", text)
     cleaned = re.sub(r"[#>*`|_\-\[\]()]", "", cleaned)
     zh_chars = len(re.findall(r"[\u4e00-\u9fff]", cleaned))
     en_words = len(re.findall(r"[A-Za-z0-9]+", cleaned))
     return zh_chars + en_words
+
+
+def count_cbt_chars(text: str) -> int:
+    # Estimate official CBT editor character count (including Chinese/ASCII punctuation, excluding whitespace & markdown fences)
+    cleaned = re.sub(r"```[\s\S]*?```", "", text)
+    cleaned = re.sub(r"(?m)^\s*#{1,6}\s*", "", cleaned)
+    cleaned = re.sub(r"[*`|>]", "", cleaned)
+    cleaned = re.sub(r"\s+", "", cleaned)
+    return len(cleaned)
 
 
 def cmd_essay_check(args: argparse.Namespace) -> int:
@@ -358,8 +367,11 @@ def cmd_essay_check(args: argparse.Namespace) -> int:
             body_text = m_body.group(1)
 
     abs_len = count_zh_and_words(abstract_text) if abstract_text else 0
+    abs_cbt_len = count_cbt_chars(abstract_text) if abstract_text else 0
     body_len = count_zh_and_words(body_text)
+    body_cbt_len = count_cbt_chars(body_text)
     total_len = count_zh_and_words(raw)
+    total_cbt_len = count_cbt_chars(raw)
 
     checks = [
         ("角色定位（系统架构设计师）", bool(re.search(r"系统架构设计师|架构师", raw))),
@@ -373,14 +385,28 @@ def cmd_essay_check(args: argparse.Namespace) -> int:
     print(f"  机考论文体检报告：{path.name}")
     print("=" * 64)
     if abs_len > 0:
-        abs_status = "✓ 优秀" if 260 <= abs_len <= 360 else ("! 偏短" if abs_len < 260 else "! 偏长(建议≤350字)")
-        print(f"  摘要有效字数   : {abs_len} 字  [{abs_status}]（推荐 280–340 字）")
+        if 260 <= abs_cbt_len <= 360:
+            abs_status = "✓ 优秀"
+        elif abs_cbt_len < 260:
+            abs_status = "! 偏短"
+        elif abs_cbt_len <= 400:
+            abs_status = "! 略长(注意不超过400字上限)"
+        else:
+            abs_status = "✗ 超长(可能超出机考摘要框上限!)"
+        print(f"  摘要机考字符数 : {abs_cbt_len} 字（不含标点约 {abs_len} 词） [{abs_status}]（推荐 300–350 字含标点）")
     else:
         print("  摘要检测       : 未识别到独立“摘要”标题段落（请确保机考单独填写约 300 字摘要）")
 
-    body_status = "✓ 达标" if 2200 <= body_len <= 3100 else ("✗ 过短(高危挂科!)" if body_len < 2000 else "! 偏长/注意打字时间")
-    print(f"  正文有效字数   : {body_len} 字  [{body_status}]（推荐 2400–2800 字）")
-    print(f"  全文总计字数   : {total_len} 字")
+    if body_len < 2000:
+        body_status = "✗ 过短(高危挂科!)"
+    elif body_len < 2200:
+        body_status = "! 偏短(建议扩充至2400字以上)"
+    elif body_len <= 3100:
+        body_status = "✓ 达标"
+    else:
+        body_status = "! 偏长/注意打字时间"
+    print(f"  正文有效字数   : {body_len} 词（机考含标点约 {body_cbt_len} 字） [{body_status}]（推荐 2400–2800 字）")
+    print(f"  全文总计字数   : {total_len} 词（机考含标点约 {total_cbt_len} 字）")
     print("-" * 64)
     print("  架构师高分要素检查：")
     passed = 0
